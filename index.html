@@ -171,6 +171,25 @@ h1{font-size:clamp(2rem,8vw,3rem);line-height:1.03;margin:0 0 10px;color:var(--p
 /* single-page views */
 .view{display:none}
 .view.active{display:block}
+
+/* festive add-ons: snow + music button */
+main.wrap{position:relative;z-index:1}
+#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+#music-btn{
+  position:fixed;right:16px;bottom:16px;z-index:60;
+  width:52px;height:52px;border-radius:50%;padding:0;
+  border:1.5px solid var(--pine);background:var(--card);color:var(--pine);
+  font-size:1.35rem;line-height:1;cursor:pointer;
+  box-shadow:0 4px 14px rgba(0,0,0,.18);
+  display:flex;align-items:center;justify-content:center;
+  -webkit-tap-highlight-color:transparent;
+}
+#music-btn:active{transform:translateY(1px)}
+#music-btn.hint{animation:mbpulse 1.7s ease-in-out infinite}
+@keyframes mbpulse{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.18)}
+  50%{box-shadow:0 0 0 7px rgba(31,69,53,.16),0 4px 14px rgba(0,0,0,.18)}}
+@media print{ #snow,#music-btn{display:none!important} }
+@media (prefers-reduced-motion: reduce){ #music-btn.hint{animation:none} }
 </style>
 </head>
 <body>
@@ -582,6 +601,117 @@ var DATA = [
 
     document.getElementById("reset-s").addEventListener("click", build);
     build();
+  })();
+  </script>
+
+  <canvas id="snow" aria-hidden="true"></canvas>
+  <button id="music-btn" class="hint" type="button" aria-label="Spela julmusik">&#128276;</button>
+
+  <script>
+  // --- lätt snöfall ---
+  (function(){
+    var c = document.getElementById("snow");
+    if (!c) return;
+    var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) return;
+    var dark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+    var base = dark ? "255,255,255" : "150,178,200";
+    var x = c.getContext("2d"), W, H, flakes = [], raf = null, running = false;
+    function size(){ W = c.width = window.innerWidth; H = c.height = window.innerHeight; }
+    function mk(any){ return { x:Math.random()*W, y: any? Math.random()*H : -8,
+      r:1+Math.random()*2.4, s:0.35+Math.random()*1.0, d:(Math.random()-0.5)*0.5,
+      o:(dark?0.35:0.30)+Math.random()*0.45 }; }
+    function init(){ size(); var n = Math.min(70, Math.round(W*H/22000)); flakes = [];
+      for (var i=0;i<n;i++) flakes.push(mk(true)); }
+    function step(){ x.clearRect(0,0,W,H);
+      for (var i=0;i<flakes.length;i++){ var f=flakes[i]; f.y+=f.s; f.x+=f.d;
+        if (f.y>H+6) flakes[i]=mk(false);
+        if (f.x<-6) f.x=W+6; else if (f.x>W+6) f.x=-6;
+        x.beginPath(); x.arc(f.x,f.y,f.r,0,6.3); x.fillStyle="rgba("+base+","+f.o+")"; x.fill(); }
+      raf = requestAnimationFrame(step); }
+    function start(){ if (running) return; running = true; step(); }
+    function stop(){ running = false; if (raf) cancelAnimationFrame(raf); }
+    window.addEventListener("resize", size);
+    document.addEventListener("visibilitychange", function(){ document.hidden ? stop() : start(); });
+    init(); start();
+  })();
+  </script>
+
+  <script>
+  // --- julmusik (Bjällerklang), tonsatt i webbläsaren ---
+  (function(){
+    var btn = document.getElementById("music-btn");
+    if (!btn) return;
+    var KEY = "linus-xmas-music";
+    var want = (function(){ try { return localStorage.getItem(KEY) !== "off"; } catch(e){ return true; } })();
+    var FREQ = { C4:261.63, D4:293.66, E4:329.63, F4:349.23, G4:392.00, R:0 };
+    // Jingle Bells chorus: [note, beats]
+    var MEL = [
+      ["E4",1],["E4",1],["E4",2], ["E4",1],["E4",1],["E4",2],
+      ["E4",1],["G4",1],["C4",1],["D4",1],["E4",4],
+      ["F4",1],["F4",1],["F4",1],["F4",1], ["F4",1],["E4",1],["E4",1],["E4",1],
+      ["E4",1],["D4",1],["D4",1],["E4",1], ["D4",2],["G4",2], ["R",2]
+    ];
+    var BEAT = 0.34;
+    var actx = null, master = null, playing = false, timer = null;
+
+    function ensure(){
+      if (actx) return;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      actx = new AC();
+      var filt = actx.createBiquadFilter(); filt.type = "lowpass"; filt.frequency.value = 2200;
+      master = actx.createGain(); master.gain.value = 0.11;
+      master.connect(filt); filt.connect(actx.destination);
+    }
+    function tone(freq, t, dur){
+      if (!freq) return;
+      var o = actx.createOscillator(); o.type = "triangle"; o.frequency.value = freq;
+      var g = actx.createGain(), a = 0.012, rel = Math.min(0.14, dur*0.35);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(1, t + a);
+      g.gain.setValueAtTime(1, Math.max(t + a, t + dur - rel));
+      g.gain.linearRampToValueAtTime(0, t + dur);
+      o.connect(g); g.connect(master);
+      o.start(t); o.stop(t + dur + 0.03);
+    }
+    function loop(){
+      var start = actx.currentTime + 0.06, t = start, i;
+      for (i=0;i<MEL.length;i++){ var d = MEL[i][1]*BEAT; tone(FREQ[MEL[i][0]], t, d*0.95); t += d; }
+      var total = (t - start) * 1000;
+      timer = setTimeout(function(){ if (playing) loop(); }, total - 40);
+    }
+    function play(){
+      ensure();
+      if (actx.state === "suspended") actx.resume();
+      if (playing) return;
+      playing = true; master.gain.setValueAtTime(0.11, actx.currentTime);
+      loop(); update();
+    }
+    function pause(){
+      playing = false; if (timer){ clearTimeout(timer); timer = null; }
+      if (actx && master) master.gain.setValueAtTime(0.0001, actx.currentTime);
+      update();
+    }
+    function update(){
+      if (playing) btn.classList.remove("hint");
+      if (playing){ btn.innerHTML = "&#127925;"; btn.setAttribute("aria-label","Stäng av julmusik"); }
+      else { btn.innerHTML = want ? "&#128276;" : "&#128277;"; btn.setAttribute("aria-label","Spela julmusik"); }
+    }
+
+    btn.addEventListener("click", function(){
+      if (playing){ want = false; pause(); }
+      else { want = true; play(); }
+      try { localStorage.setItem(KEY, want ? "on" : "off"); } catch(e){}
+    });
+
+    // start on first interaction (browsers block silent autoplay)
+    function firstGesture(e){
+      if (e.target && e.target.closest && e.target.closest("#music-btn")) return; // the button handles itself
+      if (want && !playing) play();
+      document.removeEventListener("pointerdown", firstGesture, true);
+    }
+    if (want) { btn.classList.add("hint"); document.addEventListener("pointerdown", firstGesture, true); }
+    update();
   })();
   </script>
 </body>
